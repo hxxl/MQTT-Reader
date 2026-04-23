@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MQTT Reader</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: #0f1117;
+      color: #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 20px;
+      background: #1a1d27;
+      border-bottom: 1px solid #2d3148;
+      flex-shrink: 0;
+    }
+
+    header h1 { font-size: 1.1rem; font-weight: 600; letter-spacing: .02em; }
+
+    #status {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: .8rem;
+      color: #94a3b8;
+    }
+
+    #status-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      background: #ef4444;
+      transition: background .3s;
+    }
+
+    #status-dot.connected { background: #22c55e; }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 16px;
+      background: #161923;
+      border-bottom: 1px solid #2d3148;
+      flex-shrink: 0;
+    }
+
+    .toolbar label { font-size: .8rem; color: #94a3b8; }
+
+    .toolbar input[type="text"] {
+      background: #1e2235;
+      border: 1px solid #2d3148;
+      border-radius: 6px;
+      color: #e2e8f0;
+      padding: 4px 10px;
+      font-size: .82rem;
+      width: 260px;
+      outline: none;
+    }
+
+    .toolbar input[type="text"]:focus { border-color: #6366f1; }
+
+    .toolbar button {
+      background: #1e2235;
+      border: 1px solid #2d3148;
+      color: #94a3b8;
+      border-radius: 6px;
+      padding: 4px 14px;
+      font-size: .82rem;
+      cursor: pointer;
+      transition: background .2s;
+    }
+
+    .toolbar button:hover { background: #2d3148; color: #e2e8f0; }
+
+    #counter {
+      margin-left: auto;
+      font-size: .78rem;
+      color: #64748b;
+    }
+
+    #feed {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .card {
+      background: #1a1d27;
+      border: 1px solid #2d3148;
+      border-radius: 10px;
+      padding: 10px 14px;
+      animation: slideIn .15s ease;
+    }
+
+    .card.raw { border-left: 3px solid #f59e0b; }
+    .card.json { border-left: 3px solid #6366f1; }
+
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(-6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .badge {
+      font-size: .68rem;
+      font-weight: 600;
+      border-radius: 4px;
+      padding: 1px 7px;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+    }
+
+    .badge.raw  { background: #78350f; color: #fde68a; }
+    .badge.json { background: #312e81; color: #c7d2fe; }
+
+    .topic {
+      font-size: .82rem;
+      color: #818cf8;
+      font-weight: 500;
+      word-break: break-all;
+    }
+
+    .timestamp {
+      margin-left: auto;
+      font-size: .72rem;
+      color: #475569;
+      white-space: nowrap;
+    }
+
+    .payload {
+      font-family: "Fira Code", "Cascadia Code", monospace;
+      font-size: .78rem;
+      color: #94a3b8;
+      white-space: pre-wrap;
+      word-break: break-all;
+      max-height: 240px;
+      overflow-y: auto;
+      background: #0f1117;
+      border-radius: 6px;
+      padding: 8px 10px;
+    }
+
+    #empty {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #334155;
+      gap: 10px;
+    }
+
+    #empty svg { opacity: .4; }
+    #empty p { font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/>
+    </svg>
+    <h1>MQTT Reader</h1>
+    <div id="status">
+      <div id="status-dot"></div>
+      <span id="status-text">Disconnected</span>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <label for="filter-input">Filter</label>
+    <input id="filter-input" type="text" placeholder="topic or payload substring…" />
+    <button id="clear-btn">Clear</button>
+    <span id="counter">0 messages</span>
+  </div>
+
+  <div id="feed">
+    <div id="empty">
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/>
+      </svg>
+      <p>Waiting for MQTT messages…</p>
+    </div>
+  </div>
+
+  <script>
+    const feed       = document.getElementById("feed");
+    const emptyState = document.getElementById("empty");
+    const filterInput= document.getElementById("filter-input");
+    const clearBtn   = document.getElementById("clear-btn");
+    const counter    = document.getElementById("counter");
+    const statusDot  = document.getElementById("status-dot");
+    const statusText = document.getElementById("status-text");
+
+    let allMessages  = [];
+    let filterTerm   = "";
+
+    // ── WebSocket ──────────────────────────────────────────────────────────
+    function connect() {
+      const ws = new WebSocket(`ws://${location.host}`);
+
+      ws.onopen = () => {
+        statusDot.classList.add("connected");
+        statusText.textContent = "Connected";
+      };
+
+      ws.onclose = () => {
+        statusDot.classList.remove("connected");
+        statusText.textContent = "Reconnecting…";
+        setTimeout(connect, 2000);
+      };
+
+      ws.onmessage = (evt) => {
+        const event = JSON.parse(evt.data);
+        allMessages.unshift(event);          // newest first
+        renderFeed();
+      };
+    }
+
+    connect();
+
+    // ── Rendering ─────────────────────────────────────────────────────────
+    function renderFeed() {
+      const term = filterTerm.toLowerCase();
+      const visible = term
+        ? allMessages.filter(m => {
+            const topic   = m.topic.toLowerCase();
+            const content = (m.kind === "json"
+              ? JSON.stringify(m.message)
+              : JSON.stringify({
+                  payloadUtf8: m.payloadUtf8,
+                  payloadBase64: m.payloadBase64,
+                  payloadHex: m.payloadHex
+                })).toLowerCase();
+            return topic.includes(term) || content.includes(term);
+          })
+        : allMessages;
+
+      counter.textContent = `${visible.length} / ${allMessages.length} messages`;
+      emptyState.style.display = visible.length ? "none" : "flex";
+
+      // Rebuild only changed cards (keep it simple: full rebuild on filter, incremental on new msg)
+      feed.innerHTML = "";
+      if (visible.length === 0) { feed.appendChild(emptyState); return; }
+
+      for (const msg of visible) {
+        feed.appendChild(buildCard(msg));
+      }
+    }
+
+    function buildCard(msg) {
+      const card = document.createElement("div");
+      card.className = `card ${msg.kind}`;
+
+      const time = new Date(msg.receivedAt).toLocaleTimeString(undefined, {
+        hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 2
+      });
+
+      const bodyText = msg.kind === "json"
+        ? JSON.stringify(msg.message, null, 2)
+        : JSON.stringify(
+            {
+              payloadUtf8: msg.payloadUtf8,
+              payloadBase64: msg.payloadBase64,
+              payloadHex: msg.payloadHex
+            },
+            null,
+            2
+          );
+
+      card.innerHTML = `
+        <div class="card-header">
+          <span class="badge ${msg.kind}">${msg.kind}</span>
+          <span class="topic">${escHtml(msg.topic)}</span>
+          <span class="timestamp">${time}</span>
+        </div>
+        <pre class="payload">${escHtml(bodyText)}</pre>`;
+
+      return card;
+    }
+
+    function escHtml(str) {
+      return str.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    }
+
+    // ── Controls ──────────────────────────────────────────────────────────
+    filterInput.addEventListener("input", () => {
+      filterTerm = filterInput.value;
+      renderFeed();
+    });
+
+    clearBtn.addEventListener("click", () => {
+      allMessages = [];
+      renderFeed();
+    });
+  </script>
+</body>
+</html>
+

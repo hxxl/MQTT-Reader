@@ -1,0 +1,14 @@
+{
+  "brokerUrl": "mqtt://mq.dg6obo.de:1883",
+  "topics": ["msh/#"],
+  "qos": 0,
+  "clean": true,
+  "reconnectPeriodMs": 1000,
+  "connectTimeoutMs": 30000,
+  "filters": {
+    "requiredFields": ["type", "deviceId"],
+    "equals": {
+      "type": "temperature"
+    }
+  }
+}
